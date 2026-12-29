@@ -28,7 +28,10 @@ impl KvStore {
 
         let mut index = HashMap::new();
         for &id in &ids {
-            let mut f = OpenOptions::new().read(true).write(true).open(segment_path(&dir, id))?;
+            let mut f = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(segment_path(&dir, id))?;
             replay_segment(&mut f, id, &mut index)?;
         }
 
@@ -85,7 +88,9 @@ impl KvStore {
             self.file.seek(io::SeekFrom::Start(offset))?;
             read_record_into(&mut self.file, &mut buf)?;
         } else {
-            let mut f = OpenOptions::new().read(true).open(segment_path(&self.dir, file_id))?;
+            let mut f = OpenOptions::new()
+                .read(true)
+                .open(segment_path(&self.dir, file_id))?;
             f.seek(io::SeekFrom::Start(offset))?;
             read_record_into(&mut f, &mut buf)?;
         }
@@ -116,7 +121,9 @@ impl KvStore {
                 self.file.seek(io::SeekFrom::Start(offset))?;
                 read_record_into(&mut self.file, &mut buf)?;
             } else {
-                let mut f = OpenOptions::new().read(true).open(segment_path(&self.dir, file_id))?;
+                let mut f = OpenOptions::new()
+                    .read(true)
+                    .open(segment_path(&self.dir, file_id))?;
                 f.seek(io::SeekFrom::Start(offset))?;
                 read_record_into(&mut f, &mut buf)?;
             }
@@ -155,22 +162,32 @@ impl KvStore {
     }
 }
 
+/// Reads exactly one record from `file` into `buf`.
 fn read_record_into(file: &mut File, buf: &mut Vec<u8>) -> Result<()> {
     let mut header = [0u8; crate::record::HEADER_LEN];
     file.read_exact(&mut header)?;
+
     let key_len = u32::from_le_bytes(header[12..16].try_into().unwrap()) as usize;
     let val_len = u32::from_le_bytes(header[16..20].try_into().unwrap()) as usize;
     let body_len = key_len + val_len;
+
     buf.clear();
     buf.reserve(crate::record::HEADER_LEN + body_len);
     buf.extend_from_slice(&header);
+
     let mut body = vec![0u8; body_len];
     file.read_exact(&mut body)?;
     buf.extend_from_slice(&body);
+
     Ok(())
 }
 
-fn replay_segment(file: &mut File, file_id: u64, index: &mut HashMap<Vec<u8>, (u64, u64)>) -> Result<()> {
+/// Replays a segment file into `index`; truncates an incomplete tail.
+fn replay_segment(
+    file: &mut File,
+    file_id: u64,
+    index: &mut HashMap<Vec<u8>, (u64, u64)>,
+) -> Result<()> {
     let mut buf = Vec::new();
     file.seek(io::SeekFrom::Start(0))?;
     file.read_to_end(&mut buf)?;
@@ -198,22 +215,26 @@ fn replay_segment(file: &mut File, file_id: u64, index: &mut HashMap<Vec<u8>, (u
     Ok(())
 }
 
+/// Returns sorted segment IDs found in `dir`.
 fn segment_ids(dir: &Path) -> Result<Vec<u64>> {
     let mut ids = Vec::new();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
-        if let Some(id) = name.strip_prefix("seg_").and_then(|s| s.strip_suffix(".db")) {
-            if let Ok(id) = id.parse::<u64>() {
-                ids.push(id);
-            }
+        if let Some(id) = name
+            .strip_prefix("seg_")
+            .and_then(|s| s.strip_suffix(".db"))
+            && let Ok(id) = id.parse::<u64>()
+        {
+            ids.push(id);
         }
     }
     ids.sort();
     Ok(ids)
 }
 
+/// Path for a segment file.
 fn segment_path(dir: &Path, id: u64) -> PathBuf {
     dir.join(format!("seg_{id:06}.db"))
 }
