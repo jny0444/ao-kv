@@ -8,6 +8,8 @@ use crate::record::Record;
 
 pub type Result<T> = io::Result<T>;
 
+const MAX_SEGMENT_BYTES: u64 = 1024 * 1024;
+
 pub struct KvStore {
     dir: PathBuf,
     active_id: u64,
@@ -61,6 +63,7 @@ impl KvStore {
         self.file.write_all(&rec.encode())?;
         self.file.sync_all()?;
         self.index.insert(key.to_vec(), (self.active_id, offset));
+        self.maybe_rotate()?;
         Ok(())
     }
 
@@ -75,6 +78,19 @@ impl KvStore {
         self.file.write_all(&rec.encode())?;
         self.file.sync_all()?;
         self.index.remove(key);
+        self.maybe_rotate()?;
+        Ok(())
+    }
+
+    fn maybe_rotate(&mut self) -> Result<()> {
+        if self.file.metadata()?.len() > MAX_SEGMENT_BYTES {
+            self.active_id += 1;
+            self.file = OpenOptions::new()
+                .read(true)
+                .append(true)
+                .create(true)
+                .open(segment_path(&self.dir, self.active_id))?;
+        }
         Ok(())
     }
 
